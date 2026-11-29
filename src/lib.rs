@@ -666,7 +666,21 @@ fn write_eca(w: &mut Writer, e: &Eca, v7: bool) -> BinResult<()> {
     Ok(())
 }
 
-fn write_param(w: &mut Writer, p: &Param) -> BinResult<()> {
+/// A parameter as The Frozen Throne's files store it (version 7: a call
+/// followed by an integer), each call's parameters as many as `data` says
+/// its function takes: for what else stores them so (the AI editor's
+/// `.wai`).
+pub fn read_param(r: &mut Reader, data: &TriggerData) -> BinResult<Param> {
+    Ctx { data, v7: true }.param(r)
+}
+
+/// How many parameters `data` says the function `name` of `kind` takes.
+pub fn param_count(r: &Reader, data: &TriggerData, kind: u32, name: &str) -> BinResult<usize> {
+    Ctx { data, v7: true }.count(r, kind, name)
+}
+
+/// Writes a parameter as [`read_param`] reads it.
+pub fn write_param(w: &mut Writer, p: &Param) -> BinResult<()> {
     w.u32(p.kind);
     w.cstr(&p.value)?;
     w.u32(p.has_call);
