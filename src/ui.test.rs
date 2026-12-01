@@ -11,6 +11,7 @@ unit=0,1,1,WESTRING_TRIGTYPE_unit
 [TriggerParams]
 Player00=0,player,Player(0),WESTRING_PLAYER_00
 OperatorEqual=0,ComparisonOperator,"==",WESTRING_COMPARISONOPERATOR_EQUAL
+CineFilterTextureWhite=0,cinefiltertexture,`ReplaceableTextures\\CameraMasks\\White_mask.blp`,WESTRING_X
 [TriggerEvents]
 MapInitializationEvent=0,nothing
 [TriggerConditions]
@@ -104,6 +105,8 @@ fn the_editors_data() {
     assert_eq!(ui.categories["TC_UNIT"], Category { name: "Unit".into(), icon: "ReplaceableTextures\\WorldEditUI\\Actions-Unit".into(), show_name: true });
     assert!(!ui.categories["TC_LOGIC"].show_name);
     assert_eq!(ui.presets["Player00"], Preset { kind: "player".into(), display: "Player 1 (Red)".into(), code: "Player(0)".into() });
+    // A string in backquotes: its escapes already JASS's, quoted as they are.
+    assert_eq!(ui.presets["CineFilterTextureWhite"].code, r#""ReplaceableTextures\\CameraMasks\\White_mask.blp""#);
     assert_eq!(ui.types["unit"], "WESTRING_TRIGTYPE_unit");
     assert_eq!(ui.variable_types(), [("unit", "WESTRING_TRIGTYPE_unit")]);
     // Labels: the editor's, English for a key it doesn't have.

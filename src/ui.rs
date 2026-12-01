@@ -42,7 +42,8 @@ pub struct Preset {
     /// What the editor shows.
     pub display: String,
     /// What it is in the script (`Player(0)`; a string in backquotes in
-    /// the file, `` `x` ``, is a JASS string, `"x"`).
+    /// the file, `` `x` ``, is a JASS string, `"x"`, its inside as written:
+    /// already escaped, `` `A\\B` `` is `"A\\B"`).
     pub code: String,
 }
 
@@ -211,8 +212,12 @@ impl Ui {
                         if !ui.presets.contains_key(key) {
                             ui.preset_order.push(key.to_string());
                             let code = field(f, 2);
+                            // In backquotes: a JASS string's inside, its escapes
+                            // already written (`Sound\\Music\\...`): quoted as it
+                            // is, as World Editor does (escaped again, the game
+                            // reads two backslashes and finds no file).
                             let code = match code.strip_prefix('`').and_then(|c| c.strip_suffix('`')) {
-                                Some(c) => crate::text::jass_string(c),
+                                Some(c) => format!("\"{c}\""),
                                 None => code,
                             };
                             ui.presets.insert(key.to_string(), Preset { kind: field(f, 1), display: resolve(&field(f, 3)), code });
