@@ -16,6 +16,7 @@
 //! is text, the first parameter, text, the second. The `~Name`s stand for
 //! the parameters in order, whatever the names.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use bni_rs::ast::{Field, ValueKind};
@@ -133,7 +134,7 @@ pub struct Ui {
     /// What a global of a type starts as when it has no initial value
     /// (`[TriggerTypeDefaults]`: `group` is `CreateGroup()`).
     pub type_defaults: HashMap<String, String>,
-    functions: HashMap<(FunctionKind, String), Function>,
+    functions: HashMap<FunctionKind, HashMap<String, Function>>,
     /// The presets and the functions in the files' order, as the editor
     /// lists them.
     preset_order: Vec<String>,
@@ -226,21 +227,21 @@ impl Ui {
                     _ => {
                         let Some(&(kind, _, _)) = FUNCTION_SECTIONS.iter().find(|s| s.1 == name) else { continue };
                         if let Some(function) = key.strip_prefix('_').and_then(|k| k.strip_suffix("_ScriptName")) {
-                            let entry = ui.functions.entry((kind, function.to_string())).or_default();
+                            let entry = ui.functions.entry(kind).or_default().entry(function.to_string()).or_default();
                             if entry.script.is_empty() {
                                 entry.script = field(f, 0);
                             }
                             continue;
                         }
                         if let Some(function) = key.strip_prefix('_').and_then(|k| k.strip_suffix("_Defaults")) {
-                            let entry = ui.functions.entry((kind, function.to_string())).or_default();
+                            let entry = ui.functions.entry(kind).or_default().entry(function.to_string()).or_default();
                             if entry.defaults.is_empty() {
                                 entry.defaults = f.iter().map(|v| v.text().trim().to_string()).collect();
                             }
                             continue;
                         }
                         if let Some(function) = key.strip_prefix('_').and_then(|k| k.strip_suffix("_Category")) {
-                            let entry = ui.functions.entry((kind, function.to_string())).or_default();
+                            let entry = ui.functions.entry(kind).or_default().entry(function.to_string()).or_default();
                             if entry.category.is_empty() {
                                 entry.category = field(f, 0);
                             }
@@ -252,14 +253,14 @@ impl Ui {
                         // (`_Name_Parameters`). The strings' file's own,
                         // where it has them, over these.
                         if let Some(function) = key.strip_prefix('_').and_then(|k| k.strip_suffix("_DisplayName")) {
-                            let entry = ui.functions.entry((kind, function.to_string())).or_default();
+                            let entry = ui.functions.entry(kind).or_default().entry(function.to_string()).or_default();
                             if entry.title.is_empty() {
                                 entry.title = item.value_text();
                             }
                             continue;
                         }
                         if let Some(function) = key.strip_prefix('_').and_then(|k| k.strip_suffix("_Parameters")) {
-                            let entry = ui.functions.entry((kind, function.to_string())).or_default();
+                            let entry = ui.functions.entry(kind).or_default().entry(function.to_string()).or_default();
                             if entry.phrase.is_empty() {
                                 entry.phrase = phrase(&item.fields);
                                 entry.names = item.fields.iter().filter_map(|f| f.text().trim().strip_prefix('~').map(str::to_string)).collect();
@@ -272,7 +273,7 @@ impl Ui {
                         if !ui.function_order.iter().any(|(k, n)| *k == kind && n == key) {
                             ui.function_order.push((kind, key.to_string()));
                         }
-                        let entry = ui.functions.entry((kind, key.to_string())).or_default();
+                        let entry = ui.functions.entry(kind).or_default().entry(key.to_string()).or_default();
                         if !entry.args.is_empty() || !entry.returns.is_empty() {
                             continue;
                         }
@@ -304,14 +305,14 @@ impl Ui {
                 if let Some(function) = key.strip_suffix("Hint")
                     && (seen.contains_key(function) || ui.function_order.iter().any(|(k, n)| *k == kind && n == function))
                 {
-                    if let Some(entry) = ui.functions.get_mut(&(kind, function.to_string())) {
+                    if let Some(entry) = ui.functions.get_mut(&kind).and_then(|m| m.get_mut(function)) {
                         entry.hint = item.value_text();
                     }
                     continue;
                 }
                 let n = seen.entry(key.to_string()).or_insert(0);
                 *n += 1;
-                let entry = ui.functions.entry((kind, key.to_string())).or_default();
+                let entry = ui.functions.entry(kind).or_default().entry(key.to_string()).or_default();
                 match *n {
                     1 => entry.title = item.value_text(),
                     2 => {
@@ -331,22 +332,28 @@ impl Ui {
 
     /// The function `name` of `kind`, when the editor's files have it.
     pub fn function(&self, kind: FunctionKind, name: &str) -> Option<&Function> {
-        self.functions.get(&(kind, name.to_string()))
+        // No key made: a lookup a view makes for every line and call.
+        self.functions.get(&kind)?.get(name)
     }
 
     /// The label of a `WESTRING_` key of [`blocks`] or of the view's
     /// headings (`WESTRING_VARIABLES`, `WESTRING_EVENTS`,
     /// `WESTRING_CONDITIONS`, `WESTRING_ACTIONS`).
     pub fn label(&self, key: &str) -> String {
+        self.label_of(key).to_string()
+    }
+
+    /// [`Ui::label`], not copied.
+    fn label_of<'a>(&'a self, key: &'a str) -> &'a str {
         match self.labels.get(key) {
-            Some(l) => l.clone(),
-            None => LABELS.iter().find(|(k, _)| *k == key).map_or(key, |(_, e)| *e).to_string(),
+            Some(l) => l,
+            None => LABELS.iter().find(|(k, _)| *k == key).map_or(key, |(_, e)| *e),
         }
     }
 
     /// Does it know any function?
     pub fn is_empty(&self) -> bool {
-        self.functions.is_empty()
+        self.functions.values().all(HashMap::is_empty)
     }
 
     /// The functions of `kind` in the files' order, those of
@@ -355,7 +362,7 @@ impl Ui {
         self.function_order
             .iter()
             .filter(|(k, _)| *k == kind)
-            .filter_map(|(k, n)| self.functions.get(&(*k, n.clone())).map(|f| (n.as_str(), f)))
+            .filter_map(|(k, n)| self.functions.get(k)?.get(n).map(|f| (n.as_str(), f)))
             .collect()
     }
 
@@ -479,62 +486,64 @@ pub enum Role {
     Unknown,
 }
 
-/// A piece of a line of the view.
+/// A piece of a line of the view; its text the editor's data's or the
+/// trigger's where it's theirs as it is (not copied: a view is made for
+/// every query of the trigger editor).
 #[derive(Debug, Clone, PartialEq)]
-pub enum Span {
-    Text(String),
+pub enum Span<'a> {
+    Text(Cow<'a, str>),
     /// A parameter: what it is, where (its path: the parameter's number
     /// from 0, then a call's parameter's after a `.`, and `i` for an
     /// array's index: `2.0.i`; empty for what isn't one), and how it
     /// shows, which for a call is its own phrase.
-    Value { role: Role, path: String, spans: Vec<Span> },
+    Value { role: Role, path: Cow<'a, str>, spans: Vec<Span<'a>> },
 }
 
 /// A line of the view: an event, condition or action.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Node {
+pub struct Node<'a> {
     /// Its line in the text (from 1).
     pub line: usize,
     /// 0 event, 1 condition, 2 action.
     pub kind: u32,
     pub enabled: bool,
     /// Its function's name (`CreateNUnitsAtLoc`).
-    pub name: String,
+    pub name: &'a str,
     /// Its category's key (`TC_UNIT`); empty when unknown.
-    pub category: String,
+    pub category: &'a str,
     /// Its category's icon (see [`Category::icon`]); empty when unknown.
-    pub icon: String,
+    pub icon: &'a str,
     /// Do the editor's files have its function?
     pub known: bool,
     /// What it shows: the category's name, then the phrase.
-    pub text: Vec<Span>,
-    pub hint: String,
+    pub text: Vec<Span<'a>>,
+    pub hint: &'a str,
     /// Its blocks, each with what's inside.
-    pub blocks: Vec<Block>,
+    pub blocks: Vec<Block<'a>>,
 }
 
 /// A block of a line, with what's inside it.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Block {
-    pub label: String,
+pub struct Block<'a> {
+    pub label: Cow<'a, str>,
     pub group: u32,
     /// What goes in it: 1 conditions, 2 actions.
     pub kind: u32,
-    pub nodes: Vec<Node>,
+    pub nodes: Vec<Node<'a>>,
 }
 
 /// A trigger as the editor shows it: its events, conditions and actions.
 #[derive(Debug, Clone, PartialEq)]
-pub struct View {
-    pub events: Vec<Node>,
-    pub conditions: Vec<Node>,
-    pub actions: Vec<Node>,
+pub struct View<'a> {
+    pub events: Vec<Node<'a>>,
+    pub conditions: Vec<Node<'a>>,
+    pub actions: Vec<Node<'a>>,
 }
 
 impl Ui {
     /// The view of `t`, whose ECAs are at `lines` (see
     /// `text::ParsedTrigger::lines`; a line missing is 0).
-    pub fn render(&self, t: &Trigger, lines: &[usize]) -> View {
+    pub fn render<'a>(&'a self, t: &'a Trigger, lines: &[usize]) -> View<'a> {
         let mut at = 0;
         let mut view = View { events: Vec::new(), conditions: Vec::new(), actions: Vec::new() };
         for e in &t.ecas {
@@ -548,7 +557,7 @@ impl Ui {
         view
     }
 
-    fn node(&self, e: &Eca, lines: &[usize], at: &mut usize) -> Node {
+    fn node<'a>(&'a self, e: &'a Eca, lines: &[usize], at: &mut usize) -> Node<'a> {
         let line = lines.get(*at).copied().unwrap_or(0);
         *at += 1;
         let kind = FunctionKind::of(e.kind).unwrap_or(FunctionKind::Action);
@@ -556,12 +565,12 @@ impl Ui {
         let category = f.and_then(|f| self.categories.get(&f.category));
         let mut text = Vec::new();
         if let Some(c) = category.filter(|c| c.show_name && !c.name.is_empty()) {
-            text.push(Span::Text(format!("{} - ", c.name)));
+            text.push(Span::Text(format!("{} - ", c.name).into()));
         }
         text.extend(self.phrase(f, &e.name, &e.params, ""));
         let mut blocks: Vec<Block> = blocks(e.kind, &e.name)
             .iter()
-            .map(|b| Block { label: self.label(b.key), group: b.group, kind: b.kind, nodes: Vec::new() })
+            .map(|b| Block { label: self.label_of(b.key).into(), group: b.group, kind: b.kind, nodes: Vec::new() })
             .collect();
         for c in &e.children {
             let node = self.node(c, lines, at);
@@ -569,19 +578,19 @@ impl Ui {
             match blocks.iter_mut().find(|b| b.group == group) {
                 Some(b) => b.nodes.push(node),
                 // A block the editor wouldn't have: shown as it is.
-                None => blocks.push(Block { label: format!("Block {group}"), group, kind: c.kind, nodes: vec![node] }),
+                None => blocks.push(Block { label: format!("Block {group}").into(), group, kind: c.kind, nodes: vec![node] }),
             }
         }
         Node {
             line,
             kind: e.kind,
             enabled: e.enabled != 0,
-            name: e.name.clone(),
-            category: f.map(|f| f.category.clone()).unwrap_or_default(),
-            icon: category.map(|c| c.icon.clone()).unwrap_or_default(),
+            name: &e.name,
+            category: f.map_or("", |f| f.category.as_str()),
+            icon: category.map_or("", |c| c.icon.as_str()),
             known: f.is_some(),
             text,
-            hint: f.map(|f| f.hint.clone()).unwrap_or_default(),
+            hint: f.map_or("", |f| f.hint.as_str()),
             blocks,
         }
     }
@@ -589,30 +598,40 @@ impl Ui {
     /// The phrase of `f` with `params`, the parameters at `base` (their
     /// paths: see [`Span::Value`]); for a function the files don't have,
     /// its name and parameters as a call.
-    fn phrase(&self, f: Option<&Function>, name: &str, params: &[Param], base: &str) -> Vec<Span> {
-        let at = |i: usize| if base.is_empty() { i.to_string() } else { format!("{base}.{i}") };
-        let fixed = |t: &str| Span::Value { role: Role::Unknown, path: String::new(), spans: vec![Span::Text(t.into())] };
+    fn phrase<'a>(&'a self, f: Option<&'a Function>, name: &str, params: &'a [Param], base: &str) -> Vec<Span<'a>> {
+        // A top parameter's path, mostly one of the first few: not made.
+        const TOP: [&str; 16] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"];
+        let at = |i: usize| -> Cow<'a, str> {
+            match (base.is_empty(), TOP.get(i)) {
+                (true, Some(p)) => Cow::Borrowed(p),
+                (true, None) => i.to_string().into(),
+                _ => format!("{base}.{i}").into(),
+            }
+        };
+        let fixed = |t: Cow<'a, str>| Span::Value { role: Role::Unknown, path: Cow::Borrowed(""), spans: vec![Span::Text(t)] };
         let Some(f) = f.filter(|f| !f.phrase.is_empty() || !f.title.is_empty()) else {
             // As a call; a function the data has without its strings still
             // gives its parameters' types (an object's id shown by name).
-            let mut out = vec![fixed(&format!("{name}("))];
+            let mut out = vec![fixed(format!("{name}(").into())];
             for (i, p) in params.iter().enumerate() {
                 if i > 0 {
                     out.push(Span::Text(", ".into()));
                 }
-                out.push(self.param(p, &at(i), "", f.and_then(|f| f.args.get(i)).map_or("", String::as_str)));
+                out.push(self.param(p, at(i), "", f.and_then(|f| f.args.get(i)).map_or("", String::as_str)));
             }
-            out.push(fixed(")"));
+            out.push(fixed(")".into()));
             return out;
         };
-        let pieces = if f.phrase.is_empty() { vec![Piece::Text(f.title.clone())] } else { f.phrase.clone() };
-        let mut out = Vec::new();
-        for piece in pieces {
-            match piece {
-                Piece::Text(t) => out.push(Span::Text(t)),
+        let mut out = Vec::with_capacity(f.phrase.len().max(1) + 2 * params.len());
+        if f.phrase.is_empty() {
+            out.push(Span::Text(f.title.as_str().into()));
+        }
+        for piece in &f.phrase {
+            match *piece {
+                Piece::Text(ref t) => out.push(Span::Text(t.as_str().into())),
                 Piece::Param(i) => match params.get(i) {
-                    Some(p) => out.push(self.param(p, &at(i), f.names.get(i).map_or("", String::as_str), f.args.get(i).map_or("", String::as_str))),
-                    None => out.push(fixed("?")),
+                    Some(p) => out.push(self.param(p, at(i), f.names.get(i).map_or("", String::as_str), f.args.get(i).map_or("", String::as_str))),
+                    None => out.push(fixed("?".into())),
                 },
             }
         }
@@ -621,46 +640,52 @@ impl Ui {
         let shown = f.phrase.iter().filter(|p| matches!(p, Piece::Param(_))).count();
         for (i, p) in params.iter().enumerate().skip(shown) {
             out.push(Span::Text(", ".into()));
-            out.push(self.param(p, &at(i), "", f.args.get(i).map_or("", String::as_str)));
+            out.push(self.param(p, at(i), "", f.args.get(i).map_or("", String::as_str)));
         }
         out
     }
 
     /// How a parameter at `path` of type `ty` shows; `name` is its name in
     /// the phrase (`Value`), shown for an empty value, as the editor does.
-    fn param(&self, p: &Param, path: &str, name: &str, ty: &str) -> Span {
+    fn param<'a>(&'a self, p: &'a Param, path: Cow<'a, str>, name: &'a str, ty: &str) -> Span<'a> {
         let (role, mut spans) = match (p.kind, &p.call) {
             (2, Some(c)) => {
                 let fk = FunctionKind::of(c.kind).unwrap_or(FunctionKind::Call);
                 let f = self.function(fk, &c.name);
-                let phrase = self.phrase(f, &c.name, &c.params, path);
+                let phrase = self.phrase(f, &c.name, &c.params, &path);
                 // A phrase in parentheses, as the editor shows a call; one
                 // the files don't have shows as a call already.
                 let spans = match f {
-                    Some(_) => [vec![Span::Text("(".into())], phrase, vec![Span::Text(")".into())]].concat(),
+                    Some(_) => {
+                        let mut spans = Vec::with_capacity(phrase.len() + 2);
+                        spans.push(Span::Text("(".into()));
+                        spans.extend(phrase);
+                        spans.push(Span::Text(")".into()));
+                        spans
+                    }
                     None => phrase,
                 };
                 (Role::Call, spans)
             }
             (0, _) => {
-                let display = self.presets.get(&p.value).map_or(p.value.clone(), |pr| pr.display.clone());
-                (Role::Preset, vec![Span::Text(display)])
+                let display = self.presets.get(&p.value).map_or(p.value.as_str(), |pr| pr.display.as_str());
+                (Role::Preset, vec![Span::Text(display.into())])
             }
-            (1, _) => (Role::Variable, vec![Span::Text(p.value.clone())]),
+            (1, _) => (Role::Variable, vec![Span::Text(p.value.as_str().into())]),
             (3, _) if p.value.is_empty() => {
                 let shown = if name.is_empty() { "Value" } else { name };
                 (Role::Unknown, vec![Span::Text(shown.into())])
             }
             // An object's id: its name.
-            (3, _) => (Role::Value, vec![Span::Text(self.object_name(ty, &p.value).unwrap_or(&p.value).to_string())]),
-            _ => (Role::Unknown, vec![Span::Text(p.value.clone())]),
+            (3, _) => (Role::Value, vec![Span::Text(self.object_name(ty, &p.value).unwrap_or(&p.value).into())]),
+            _ => (Role::Unknown, vec![Span::Text(p.value.as_str().into())]),
         };
         if let Some(i) = &p.index {
             spans.push(Span::Text("[".into()));
-            spans.push(self.param(i, &format!("{path}.i"), "Index", "integer"));
+            spans.push(self.param(i, format!("{path}.i").into(), "Index", "integer"));
             spans.push(Span::Text("]".into()));
         }
-        Span::Value { role, path: path.to_string(), spans }
+        Span::Value { role, path, spans }
     }
 }
 

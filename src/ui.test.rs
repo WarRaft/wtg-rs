@@ -137,8 +137,8 @@ fn a_trigger_as_the_editor_shows_it() {
     let [ite, mystery] = &view.actions[..] else { panic!("{view:?}") };
     // A category whose name isn't shown; blocks, each with its own.
     assert_eq!(flat(&ite.text), "If (All Conditions are True) then do (Then Actions) else do (Else Actions)");
-    assert_eq!((ite.line, ite.icon.as_str()), (4, "ReplaceableTextures\\WorldEditUI\\Actions-Logical"));
-    let labels: Vec<_> = ite.blocks.iter().map(|b| (b.label.as_str(), b.kind, b.nodes.len())).collect();
+    assert_eq!((ite.line, ite.icon), (4, "ReplaceableTextures\\WorldEditUI\\Actions-Logical"));
+    let labels: Vec<_> = ite.blocks.iter().map(|b| (&*b.label, b.kind, b.nodes.len())).collect();
     assert_eq!(labels, [("If - Conditions", 1, 1), ("Then - Actions", 2, 1), ("Else - Actions", 2, 0)]);
     let cond = &ite.blocks[0].nodes[0];
     assert_eq!(flat(&cond.text), "c{(Level of c{(Triggering unit)})} p{Equal to} l{10}");
@@ -212,7 +212,7 @@ fn choices_and_defaults() {
             for x in s {
                 if let Span::Value { path, spans, .. } = x {
                     if !path.is_empty() {
-                        out.push((path.clone(), flat(spans)));
+                        out.push((path.to_string(), flat(spans)));
                     }
                     walk(spans, out);
                 }

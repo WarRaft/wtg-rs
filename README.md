@@ -195,6 +195,11 @@ and set up in its own `main` the build merges (WE's `InitTrig_<name>`).
   at (Center of (Playable map area)) facing Default building facing
   degrees`), calls in parentheses, presets by name, nested lines in
   blocks. A phrase's `~Name`s are the parameters in order.
+- The view borrows: `View<'a>` from the `Ui` and the `Trigger` it's made
+  of (names, hints, icons, phrase texts, presets and values not copied;
+  `Span::Text` and paths are `Cow`): a view is made for every query of
+  the trigger editor. Function lookups make no key (`functions` by kind,
+  then name). The Castle's 752 triggers: 15.6 ms to 7.1 ms all.
 - Each shown parameter has a path (`2.0.i`: the third parameter's call's
   first parameter's array index) for editing; `presets_of`,
   `calls_returning`, `takes_value` (types based on `integer`, `real`,
