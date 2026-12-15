@@ -171,6 +171,7 @@ fn trigger_names_as_world_editors() {
     assert_eq!(ident("DOOR CLOSE 3 1 Копировать"), format!("DOOR_CLOSE_3_1{}u", "_".repeat(21)));
     assert_eq!(ident("DOOR CLOSE 3 1 Копировать 2"), format!("DOOR_CLOSE_3_1{}2", "_".repeat(22)));
     assert_eq!(ident("Melee Initialization"), "Melee_Initialization");
+    assert_eq!(ident("Intro Camera Rotation "), "Intro_Camera_Rotation");
     assert_eq!(ident(""), "u");
     let j = compiled("[trigger]\nname=\"Шляпа\"\naction=DoNothing()\n", &[]);
     assert!(j.contains(&format!("function Trig_{}u_Actions", "_".repeat(10))), "{j}");
@@ -188,11 +189,12 @@ fn comments_disabled_and_custom_text_as_world_editor_builds_them() {
 
 #[test]
 fn world_editors_own_actions() {
-    let data = format!("{DATA}AddTriggerEvent=0,trigger,event\nWaitForCondition=0,boolexpr,real\n[TriggerEvents]\nTriggerRegisterUnitEvent=0,unit,unitevent\n[TriggerParams]\nUnitEventDeath=0,unitevent,EVENT_UNIT_DEATH,WESTRING_X\n");
+    let data = format!("{DATA}AddTriggerEvent=0,trigger,event\nWaitForCondition=0,boolexpr,real\n[TriggerEvents]\nTriggerRegisterUnitEvent=0,unit,unitevent\nTriggerRegisterVariableEvent=0,VarAsString_Real\n[TriggerParams]\nUnitEventDeath=0,unitevent,EVENT_UNIT_DEATH,WESTRING_X\n");
     let ui = Ui::parse(&data, "", &|k| k.to_string());
     let p = trigger_from_text(concat!(
         "[trigger]\nname=\"T\"\n",
         "action=AddTriggerEvent($gg_trg_X, event:TriggerRegisterUnitEvent(GetTriggerUnit(), UnitEventDeath) ~\"\")\n",
+        "action=AddTriggerEvent($gg_trg_X, event:TriggerRegisterVariableEvent($n) ~\"\")\n",
         "action=WaitForCondition(condition:OperatorCompareInteger($n, OperatorEqual, \"1\") ~\"\", \"0.40\")\n",
         "action=ForGroupMultiple(GetUnitsInRectAll(GetPlayableMapRect()))\n",
         ">action:0=CustomScriptCode(\"local unit u=GetEnumUnit()\")\n",
@@ -206,6 +208,8 @@ fn world_editors_own_actions() {
     let j = compile(p.trigger.as_ref(), "file", &[], &[n], &ui);
     for part in [
         "    TriggerRegisterUnitEvent(gg_trg_X, GetTriggerUnit(), EVENT_UNIT_DEATH)\n",
+        // A variable given by its name.
+        "    TriggerRegisterVariableEvent(gg_trg_X, \"udg_n\")\n",
         "    loop\n        exitwhen ( udg_n == 1 )\n        TriggerSleepAction(RMaxBJ(bj_WAIT_FOR_COND_MIN_INTERVAL, 0.40))\n    endloop\n",
         "        local unit u=GetEnumUnit()\n",
         "        set u = GetEnumUnit()\n",

@@ -45,14 +45,14 @@ use crate::ui::Ui;
 use crate::{Call, Eca, FunctionKind, Param, Trigger};
 
 /// What the map's script names a trigger by (`gg_trg_<ident>`,
-/// `Trig_<ident>_Actions` ...), as World Editor makes it of its name: each
-/// byte (UTF-8) that isn't an ASCII letter, a digit or `_` is `_` (so a
+/// `Trig_<ident>_Actions` ...), as World Editor makes it of its name
+/// (worldedit.exe 0x58C770): less the spaces at its end, each byte (UTF-8) that isn't an ASCII letter, a digit or `_` is `_` (so a
 /// Cyrillic letter is two), and a `u` after a `_` at the end, as a JASS
 /// name can't end with one (`DOOR CLOSE 3 1 Копировать` is
 /// `DOOR_CLOSE_3_1_____________________u`). A function of the name alone:
 /// what a map's references say, kept as they are.
 pub fn ident(name: &str) -> String {
-    let mut out: String = name.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'_' { b as char } else { '_' }).collect();
+    let mut out: String = name.trim_end_matches(' ').bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'_' { b as char } else { '_' }).collect();
     if out.is_empty() || out.ends_with('_') {
         out.push('u');
     }
@@ -296,6 +296,8 @@ impl Compiler<'_> {
     fn expr(&self, p: &Param, ty: &str) -> String {
         let mut out = match (p.kind, &p.call) {
             (0, _) => self.ui.presets.get(&p.value).map_or(p.value.clone(), |pr| pr.code.clone()),
+            // Given by its name (a "variable becomes" event's): as text.
+            (1, _) if ty == "VarAsString_Real" => format!("\"{}\"", self.var_name(&p.value)),
             (1, _) => self.var_name(&p.value),
             // A condition where a `boolexpr` is wanted: a function of its
             // own returning it, given as `Condition(function ...)`.
