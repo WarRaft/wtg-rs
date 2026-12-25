@@ -149,6 +149,8 @@ pub struct Ui {
     /// map's object data: a value shows as its object's name, and a
     /// parameter's dialog offers them. Its user fills it.
     pub objects: HashMap<String, BTreeMap<String, String>>,
+    /// Those of them the map adds: ids by type.
+    pub custom: HashMap<String, std::collections::BTreeSet<String>>,
 }
 
 /// Keys of labels the view shows, with their English.
