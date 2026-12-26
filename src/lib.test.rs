@@ -145,3 +145,30 @@ fn the_131_tree_reads_and_writes_back() {
     assert!(parse(&bytes, &data).unwrap_err().to_string().contains("parse_tree"));
     assert_eq!(parse_any(&bytes, &data).unwrap(), File::Tree(Box::new(tree)));
 }
+
+/// The counts worked out from the file read it as the editor's do; a file
+/// cut short has none.
+#[test]
+fn counts_of_the_file_itself() {
+    let bytes = sample().to_bytes().unwrap();
+    let data = TriggerData::of_file(&bytes).unwrap();
+    assert_eq!(parse(&bytes, &data).unwrap(), sample());
+    assert_eq!(TriggerData::of_file(&bytes[..bytes.len() - 3]), None);
+}
+
+/// On real maps: `WTG_FILES` (paths, `:` between) by `WTG_DATA`.
+#[test]
+#[ignore]
+fn counts_of_real_files() {
+    let data = TriggerData::parse(&String::from_utf8_lossy(&std::fs::read(std::env::var("WTG_DATA").unwrap()).unwrap()));
+    for f in std::env::var("WTG_FILES").unwrap().split(':') {
+        let bytes = std::fs::read(f).unwrap();
+        let from = std::time::Instant::now();
+        let own = TriggerData::of_file(&bytes);
+        println!("{f}: {} bytes, {:?} functions, {:?}", bytes.len(), own.as_ref().map(TriggerData::len), from.elapsed());
+        match parse_any(&bytes, &data) {
+            Ok(truth) => assert!(parse_any(&bytes, &own.expect("counts")).unwrap() == truth, "{f}"),
+            Err(e) => println!("  the editor's data: {e}"),
+        }
+    }
+}

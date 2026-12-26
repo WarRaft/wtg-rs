@@ -29,6 +29,12 @@ editor opens the file as text and builds maps from `.trg` files.
   reading the text (given one, every name and count is checked). A modded
   editor's map (UMSWE, YDWE, JAPI's) needs its file (one map uses
   `CreateTimer`, only UMSWE's has it).
+- **Without it, the file's own counts** (`TriggerData::of_file`): how many
+  parameters each function takes is worked out so that the whole file
+  reads to its end, for a list of triggers or one taken away; no names or
+  types come of it. Checked on real maps against the editor's data
+  (`counts_of_real_files`, `WTG_FILES`, `WTG_DATA`): the same; 1.1 MB took
+  9 s, a map's usual file no time.
 - **Kept as read:** a function parameter's leftover value (`DoNothing`
   under `ReturnAction`, `""` under a condition); kind `-1` with `""` (85);
   a TFT trigger's "is a comment" of any number (other tools write up to

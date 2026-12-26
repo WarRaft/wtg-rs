@@ -74,6 +74,9 @@ impl FunctionKind {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TriggerData {
     counts: HashMap<(&'static str, String), usize>,
+    /// Its counts tried on a file ([`TriggerData::of_file`]): what no file
+    /// has where a number says yes or no is an error, a wrong count's sign.
+    trying: bool,
 }
 
 impl TriggerData {
@@ -111,6 +114,41 @@ impl TriggerData {
             data.counts.entry((section, key.to_string())).or_insert(n);
         }
         data
+    }
+
+    /// The functions a trigger file (either layout) uses, how many
+    /// parameters each takes worked out from the file itself: the counts by
+    /// which every byte of it reads. For what needs no game (a list of
+    /// triggers, one deleted); `None` when no counts read it.
+    pub fn of_file(bytes: &[u8]) -> Option<TriggerData> {
+        fn solve(bytes: &[u8], data: &mut TriggerData, tries: &mut u32) -> bool {
+            *tries += 1;
+            if *tries > 100_000 {
+                return false;
+            }
+            let e = match parse_any(bytes, data) {
+                Ok(_) => return true,
+                Err(e) => e.to_string(),
+            };
+            // The function it stopped at ([`Ctx::count`]'s error).
+            let Some((name, rest)) = e.split_once('`').and_then(|(_, r)| r.split_once(NOT_KNOWN)) else { return false };
+            let kinds = [FunctionKind::Event, FunctionKind::Condition, FunctionKind::Action, FunctionKind::Call];
+            let Some(section) = kinds.iter().map(|k| k.section()).find(|s| rest.starts_with(&format!("{s}]"))) else { return false };
+            if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return false;
+            }
+            let key = (section, name.to_string());
+            for n in 0..=16 {
+                data.counts.insert(key.clone(), n);
+                if solve(bytes, data, tries) {
+                    return true;
+                }
+            }
+            data.counts.remove(&key);
+            false
+        }
+        let mut data = TriggerData { trying: true, ..Default::default() };
+        solve(bytes, &mut data, &mut 0).then_some(data)
     }
 
     /// How many parameters `name` of `kind` takes; `None` when the data
@@ -246,17 +284,26 @@ pub struct Triggers {
     pub triggers: Vec<Trigger>,
 }
 
+/// What [`Ctx::count`] says after a function's name, before its section.
+const NOT_KNOWN: &str = "` isn't in UI\\TriggerData.txt [";
+
 struct Ctx<'a> {
     data: &'a TriggerData,
     v7: bool,
 }
 
 impl Ctx<'_> {
+    /// A yes or no.
+    fn flag(&self, r: &mut Reader) -> BinResult<u32> {
+        let v = r.u32()?;
+        if self.data.trying && v > 1 { Err(r.error(format!("{v} for a yes or no"))) } else { Ok(v) }
+    }
+
     fn count(&self, r: &Reader, kind: u32, name: &str) -> BinResult<usize> {
         let k = FunctionKind::of(kind).ok_or_else(|| r.error(format!("{name}: unknown function kind {kind}")))?;
         self.data.params(k, name).ok_or_else(|| {
             r.error(format!(
-                "`{name}` isn't in UI\\TriggerData.txt [{}]: how many parameters it takes is the editor's to say",
+                "`{name}{NOT_KNOWN}{}]: how many parameters it takes is the editor's to say",
                 k.section()
             ))
         })
@@ -266,7 +313,7 @@ impl Ctx<'_> {
         let kind = r.u32()?;
         let group = if child { Some(r.u32()?) } else { None };
         let name = r.cstr()?;
-        let enabled = r.u32()?;
+        let enabled = self.flag(r)?;
         let n = self.count(r, kind, &name)?;
         let params = (0..n).map(|_| self.param(r)).collect::<BinResult<_>>()?;
         let children = if self.v7 { r.list(13, |r| self.eca(r, true))? } else { Vec::new() };
@@ -275,12 +322,15 @@ impl Ctx<'_> {
 
     fn param(&self, r: &mut Reader) -> BinResult<Param> {
         let kind = r.u32()?;
+        if self.data.trying && !matches!(kind, 0..=3 | u32::MAX) {
+            return Err(r.error(format!("no kind of parameter {kind}")));
+        }
         let value = r.cstr()?;
-        let has_call = r.u32()?;
+        let has_call = self.flag(r)?;
         let call = if has_call != 0 {
             let kind = r.u32()?;
             let name = r.cstr()?;
-            let has_params = r.u32()?;
+            let has_params = self.flag(r)?;
             let params = if has_params != 0 {
                 let n = self.count(r, kind, &name)?;
                 (0..n).map(|_| self.param(r)).collect::<BinResult<_>>()?
@@ -292,7 +342,7 @@ impl Ctx<'_> {
             None
         };
         let after_call = if self.v7 && has_call != 0 { Some(r.u32()?) } else { None };
-        let is_array = r.u32()?;
+        let is_array = self.flag(r)?;
         let index = if is_array != 0 { Some(Box::new(self.param(r)?)) } else { None };
         Ok(Param { kind, value, has_call, call, after_call, is_array, index })
     }
